@@ -62,10 +62,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.configureAppCheck
+import com.example.data.MedxLocalDatabase
 import com.example.data.MedxRepository
 import com.example.data.StudentProfile
 import com.example.data.StudentProfileStore
+import com.example.data.StudentRegistrationDao
 import com.example.data.TutorRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.example.data.toGeneratedQuestions
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DocumentEditorScreen
@@ -137,7 +141,14 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun MedxRootApp(profileStore: StudentProfileStore) {
+internal fun MedxRootApp(
+    profileStore: StudentProfileStore,
+    registrationDao: StudentRegistrationDao? = null
+) {
+    val context = LocalContext.current
+    val resolvedDao = remember(context, registrationDao) {
+        registrationDao ?: MedxLocalDatabase.getInstance(context.applicationContext).studentRegistrationDao()
+    }
     val profile by profileStore.profileFlow.collectAsStateWithLifecycle()
     var isEditingProfile by remember { mutableStateOf(false) }
 
@@ -146,7 +157,15 @@ internal fun MedxRootApp(profileStore: StudentProfileStore) {
         activeProfile == null -> {
             StudentProfileScreen(
                 existingProfile = null,
-                onSaveProfile = { profileStore.save(it) },
+                onSaveProfile = { candidate ->
+                    withContext(Dispatchers.IO) {
+                        profileStore.registerOrUpdate(
+                            profile = candidate,
+                            previousMobile = null,
+                            registrationDao = resolvedDao
+                        )
+                    }
+                },
                 onProfileSaved = { isEditingProfile = false },
                 onCancel = null
             )
@@ -154,7 +173,15 @@ internal fun MedxRootApp(profileStore: StudentProfileStore) {
         isEditingProfile -> {
             StudentProfileScreen(
                 existingProfile = activeProfile,
-                onSaveProfile = { profileStore.save(it) },
+                onSaveProfile = { candidate ->
+                    withContext(Dispatchers.IO) {
+                        profileStore.registerOrUpdate(
+                            profile = candidate,
+                            previousMobile = activeProfile.mobileNumber,
+                            registrationDao = resolvedDao
+                        )
+                    }
+                },
                 onProfileSaved = { isEditingProfile = false },
                 onCancel = { isEditingProfile = false }
             )

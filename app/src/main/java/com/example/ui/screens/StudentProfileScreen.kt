@@ -31,16 +31,26 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Phone
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.InputChipDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -49,6 +59,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,11 +82,11 @@ import com.example.data.StudentClass
 import com.example.data.StudentCurriculumCatalog
 import com.example.data.StudentProfile
 import com.example.data.StudentStream
+import com.example.data.normalizeIndianMobile
 import com.example.data.validateStudentProfile
 import com.example.ui.components.ErrorBanner
 import com.example.ui.components.GlowingCard
 import com.example.ui.components.GradientActionButton
-import com.example.ui.theme.MedxAmethyst
 import com.example.ui.theme.MedxBackgroundBrush
 import com.example.ui.theme.MedxCyanGlow
 import com.example.ui.theme.MedxElectricBlue
@@ -88,17 +99,19 @@ import com.example.ui.theme.MedxRoyalViolet
 import com.example.ui.theme.MedxTextMuted
 import com.example.ui.theme.MedxTextPrimary
 import com.example.ui.theme.MedxTextSecondary
+import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun StudentProfileScreen(
     existingProfile: StudentProfile?,
-    onSaveProfile: (StudentProfile) -> Result<StudentProfile>,
+    onSaveProfile: suspend (StudentProfile) -> Result<StudentProfile>,
     onProfileSaved: (StudentProfile) -> Unit,
     onCancel: (() -> Unit)? = null
 ) {
     val isEditMode = existingProfile != null
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     if (isEditMode && onCancel != null) {
         BackHandler(onBack = onCancel)
@@ -118,6 +131,9 @@ fun StudentProfileScreen(
         mutableStateOf(initial)
     }
 
+    var classDropdownExpanded by remember { mutableStateOf(false) }
+    var subjectsDropdownExpanded by remember { mutableStateOf(false) }
+
     var nameError by remember { mutableStateOf<String?>(null) }
     var mobileError by remember { mutableStateOf<String?>(null) }
     var subjectsError by remember { mutableStateOf<String?>(null) }
@@ -127,14 +143,15 @@ fun StudentProfileScreen(
     val availableSubjects = remember(selectedClass, selectedStream) {
         StudentCurriculumCatalog.subjectsFor(selectedClass, selectedStream)
     }
+    val isSeniorClass = selectedClass == StudentClass.CLASS_11 || selectedClass == StudentClass.CLASS_12
 
-    fun applyCurriculumChange(newClass: StudentClass, newStream: StudentStream) {
+    fun applyCurriculumChange(newClass: StudentClass, newStream: StudentStream, forcePreset: Boolean = false) {
         val changed = newClass != selectedClass || newStream != selectedStream
         selectedClass = newClass
         selectedStream = newStream
-        if (changed) {
+        if (changed || forcePreset) {
             val nextAllowed = StudentCurriculumCatalog.subjectsFor(newClass, newStream).toSet()
-            val retained = selectedSubjects.intersect(nextAllowed)
+            val retained = if (forcePreset) emptySet() else selectedSubjects.intersect(nextAllowed)
             selectedSubjects = if (retained.isNotEmpty()) {
                 retained
             } else {
@@ -142,6 +159,15 @@ fun StudentProfileScreen(
             }
             subjectsError = null
         }
+    }
+
+    val selectedInCurrent = remember(selectedSubjects, availableSubjects) {
+        availableSubjects.filter { it in selectedSubjects }
+    }
+    val subjectsSummaryText = if (selectedInCurrent.isEmpty()) {
+        "Select subjects"
+    } else {
+        selectedInCurrent.joinToString(", ")
     }
 
     Box(
@@ -184,69 +210,104 @@ fun StudentProfileScreen(
                             color = MedxTextPrimary
                         )
                         Text(
-                            "Update your class, stream, and study subjects anytime",
+                            "Update your class, combination, and subjects anytime",
                             style = MaterialTheme.typography.bodySmall,
                             color = MedxTextSecondary
                         )
                     }
                 }
             } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(148.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(MedxNavyElevated)
-                        .border(
-                            1.dp,
-                            Brush.linearGradient(listOf(MedxElectricBlue.copy(0.65f), MedxRoyalViolet.copy(0.65f))),
-                            RoundedCornerShape(24.dp)
-                        )
+                // Preserved MedXAliul AI Welcome Header: neon stethoscope, badge, title, subtitle & 3 feature cards
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(R.drawable.img_auth_banner_1797742231308)
-                            .crossfade(true)
-                            .build(),
-                        contentDescription = "MedXAliul AI student banner",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    colors = listOf(Color(0x55081024), Color(0xDD081024))
-                                )
+                            .fillMaxWidth()
+                            .height(210.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(MedxNavyElevated)
+                            .border(
+                                1.dp,
+                                Brush.linearGradient(
+                                    listOf(MedxElectricBlue.copy(0.65f), MedxRoyalViolet.copy(0.65f))
+                                ),
+                                RoundedCornerShape(28.dp)
                             )
-                            .padding(18.dp),
-                        contentAlignment = Alignment.BottomStart
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = MedxElectricBlue.copy(alpha = 0.22f),
-                                border = BorderStroke(1.dp, MedxElectricBlue.copy(0.55f))
-                            ) {
-                                Text(
-                                    "MEDXALIUL AI • STUDENT SETUP",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = MedxElectricBlue,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                )
-                            }
-                            Text(
-                                "Welcome! Create Your Profile",
-                                style = MaterialTheme.typography.headlineSmall,
-                                color = MedxTextPrimary
-                            )
-                        }
+                        AsyncImage(
+                            model = ImageRequest.Builder(context)
+                                .data(R.drawable.img_auth_banner_1797742231308)
+                                .crossfade(true)
+                                .build(),
+                            contentDescription = "MedXAliul AI neon stethoscope illustration",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MedxRoyalViolet.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, MedxElectricBlue.copy(alpha = 0.45f))
+                    ) {
+                        Text(
+                            "NEET • JEE • OLYMPIAD SUITE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MedxElectricBlue,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                        )
+                    }
+
+                    Text(
+                        "MEDXALIUL AI",
+                        style = MaterialTheme.typography.headlineLarge.copy(fontWeight = FontWeight.Bold),
+                        color = MedxTextPrimary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+
+                    Text(
+                        "Your ultimate AI study platform for NCERT notes, MCQ practice, exact PDF conversion & live tutoring.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MedxTextSecondary,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        WelcomeFeatureCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            label = "AI MCQs &\nNotes",
+                            accent = MedxElectricBlue,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("welcome_feature_card_1")
+                        )
+                        WelcomeFeatureCard(
+                            icon = Icons.Rounded.MenuBook,
+                            label = "Exact PDF &\nNCERT",
+                            accent = MedxCyanGlow,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("welcome_feature_card_2")
+                        )
+                        WelcomeFeatureCard(
+                            icon = Icons.Rounded.Shield,
+                            label = "Private &\nNo Login",
+                            accent = MedxEmerald,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("welcome_feature_card_3")
+                        )
                     }
                 }
             }
 
-            // Main Form Card
+            // Main Registration Form Card
             GlowingCard(glowColor = MedxElectricBlue) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     // 1. Full Name
@@ -257,7 +318,7 @@ fun StudentProfileScreen(
                             if (nameError != null) nameError = null
                             if (saveError != null) saveError = null
                         },
-                        label = { Text("Student Full Name") },
+                        label = { Text("Full Name") },
                         placeholder = { Text("e.g., Aarav Sharma") },
                         leadingIcon = {
                             Icon(Icons.Rounded.Person, contentDescription = null, tint = MedxElectricBlue)
@@ -275,16 +336,17 @@ fun StudentProfileScreen(
                             .testTag("profile_name_input")
                     )
 
-                    // 2. Mobile Number (no OTP, no SMS verification)
+                    // 2. 10-digit Indian Mobile Number (NO OTP, NO SMS verification)
                     OutlinedTextField(
                         value = mobileNumber,
                         onValueChange = { raw ->
-                            mobileNumber = raw.filter { it.isDigit() }.take(15)
+                            mobileNumber = normalizeIndianMobile(raw).take(10)
                             if (mobileError != null) mobileError = null
                             if (saveError != null) saveError = null
                         },
                         label = { Text("Mobile Number") },
-                        placeholder = { Text("10-digit mobile number") },
+                        placeholder = { Text("10-digit Indian number") },
+                        prefix = { Text("+91 ", color = MedxCyanGlow) },
                         leadingIcon = {
                             Icon(Icons.Rounded.Phone, contentDescription = null, tint = MedxCyanGlow)
                         },
@@ -294,7 +356,7 @@ fun StudentProfileScreen(
                             if (mobileError != null) {
                                 Text(mobileError.orEmpty(), color = MedxRose)
                             } else {
-                                Text("Stored privately on this device. No OTP required.", color = MedxTextMuted)
+                                Text("No email, Google account, or OTP required.", color = MedxTextMuted)
                             }
                         },
                         keyboardOptions = KeyboardOptions(
@@ -307,50 +369,59 @@ fun StudentProfileScreen(
                             .testTag("profile_mobile_input")
                     )
 
-                    // 3. Class Selection (9, 10, 11, 12)
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.School, contentDescription = null, tint = MedxAmethyst, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                "Class",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MedxTextPrimary
-                            )
-                        }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                    // 3. Class Dropdown (Class 9, 10, 11, 12)
+                    ExposedDropdownMenuBox(
+                        expanded = classDropdownExpanded,
+                        onExpandedChange = { classDropdownExpanded = !classDropdownExpanded },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = selectedClass.label,
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("Class") },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.School, contentDescription = null, tint = MedxElectricBlue)
+                            },
+                            trailingIcon = {
+                                ExposedDropdownMenuDefaults.TrailingIcon(expanded = classDropdownExpanded)
+                            },
+                            colors = profileFieldColors(),
+                            modifier = Modifier
+                                .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth()
+                                .testTag("class_dropdown")
+                        )
+                        ExposedDropdownMenu(
+                            expanded = classDropdownExpanded,
+                            onDismissRequest = { classDropdownExpanded = false },
+                            modifier = Modifier.background(MedxNavyElevated)
                         ) {
                             StudentClass.entries.forEach { cls ->
-                                val selected = selectedClass == cls
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { applyCurriculumChange(cls, selectedStream) },
-                                    label = { Text(cls.label) },
-                                    leadingIcon = if (selected) {
-                                        { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            cls.label,
+                                            color = if (cls == selectedClass) MedxElectricBlue else MedxTextPrimary
+                                        )
+                                    },
+                                    trailingIcon = if (cls == selectedClass) {
+                                        { Icon(Icons.Rounded.Check, contentDescription = null, tint = MedxElectricBlue) }
                                     } else null,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MedxAmethyst.copy(alpha = 0.28f),
-                                        selectedLabelColor = MedxTextPrimary,
-                                        selectedLeadingIconColor = MedxElectricBlue,
-                                        containerColor = MedxNavyElevated,
-                                        labelColor = MedxTextSecondary
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("class_chip_${cls.code}")
+                                    onClick = {
+                                        applyCurriculumChange(cls, selectedStream)
+                                        classDropdownExpanded = false
+                                    },
+                                    modifier = Modifier.testTag("class_option_${cls.code}")
                                 )
                             }
                         }
                     }
 
-                    // 4. Stream Selection (PCM, PCB, PCMB, Commerce, Arts)
+                    // 4. Subject Combination / Stream (highlighted for Class 11 & 12: PCM, PCB, PCMB, Commerce, Arts)
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            "Stream",
+                            if (isSeniorClass) "Subject Combination (Stream)" else "Stream Focus (Optional)",
                             style = MaterialTheme.typography.titleSmall,
                             color = MedxTextPrimary
                         )
@@ -363,7 +434,7 @@ fun StudentProfileScreen(
                                 val selected = selectedStream == stream
                                 FilterChip(
                                     selected = selected,
-                                    onClick = { applyCurriculumChange(selectedClass, stream) },
+                                    onClick = { applyCurriculumChange(selectedClass, stream, forcePreset = true) },
                                     label = { Text(stream.label) },
                                     leadingIcon = if (selected) {
                                         { Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp)) }
@@ -388,60 +459,107 @@ fun StudentProfileScreen(
                         )
                     }
 
-                    // 5. Selectable Subjects (tailored to selected Class & Stream)
+                    // 5. Multi-select Subjects Dropdown
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                        ExposedDropdownMenuBox(
+                            expanded = subjectsDropdownExpanded,
+                            onExpandedChange = { subjectsDropdownExpanded = !subjectsDropdownExpanded },
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                "Subjects (${selectedSubjects.count { it in availableSubjects }} selected)",
-                                style = MaterialTheme.typography.titleSmall,
-                                color = MedxTextPrimary
+                            OutlinedTextField(
+                                value = subjectsSummaryText,
+                                onValueChange = {},
+                                readOnly = true,
+                                maxLines = 2,
+                                isError = subjectsError != null,
+                                label = { Text("Subjects (${selectedInCurrent.size} selected)") },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.MenuBook, contentDescription = null, tint = MedxEmerald)
+                                },
+                                trailingIcon = {
+                                    ExposedDropdownMenuDefaults.TrailingIcon(expanded = subjectsDropdownExpanded)
+                                },
+                                supportingText = subjectsError?.let { err -> { Text(err, color = MedxRose) } },
+                                colors = profileFieldColors(),
+                                modifier = Modifier
+                                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
+                                    .fillMaxWidth()
+                                    .testTag("subjects_dropdown")
                             )
-                            Text(
-                                "${selectedClass.label} • ${selectedStream.label}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MedxCyanGlow
-                            )
-                        }
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            availableSubjects.forEach { subject ->
-                                val isChecked = subject in selectedSubjects
-                                FilterChip(
-                                    selected = isChecked,
-                                    onClick = {
-                                        selectedSubjects = if (isChecked) {
-                                            selectedSubjects - subject
-                                        } else {
-                                            selectedSubjects + subject
-                                        }
-                                        subjectsError = null
-                                    },
-                                    label = { Text(subject) },
-                                    leadingIcon = if (isChecked) {
-                                        { Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) }
-                                    } else null,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MedxEmerald.copy(alpha = 0.24f),
-                                        selectedLabelColor = MedxEmerald,
-                                        selectedLeadingIconColor = MedxEmerald,
-                                        containerColor = MedxNavyElevated,
-                                        labelColor = MedxTextSecondary
-                                    ),
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .testTag("subject_chip_${subject.lowercase().replace(Regex("[^a-z0-9]+"), "_")}")
-                                )
+                            ExposedDropdownMenu(
+                                expanded = subjectsDropdownExpanded,
+                                onDismissRequest = { subjectsDropdownExpanded = false },
+                                modifier = Modifier.background(MedxNavyElevated)
+                            ) {
+                                availableSubjects.forEach { subject ->
+                                    val checked = subject in selectedSubjects
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Checkbox(
+                                                    checked = checked,
+                                                    onCheckedChange = null,
+                                                    colors = CheckboxDefaults.colors(
+                                                        checkedColor = MedxEmerald,
+                                                        checkmarkColor = MedxNavySurface
+                                                    )
+                                                )
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    subject,
+                                                    color = if (checked) MedxEmerald else MedxTextPrimary
+                                                )
+                                            }
+                                        },
+                                        onClick = {
+                                            selectedSubjects = if (checked) {
+                                                selectedSubjects - subject
+                                            } else {
+                                                selectedSubjects + subject
+                                            }
+                                            subjectsError = null
+                                        },
+                                        modifier = Modifier.testTag(
+                                            "subject_option_${subject.lowercase().replace(Regex("[^a-z0-9]+"), "_")}"
+                                        )
+                                    )
+                                }
                             }
                         }
-                        subjectsError?.let { err ->
-                            Text(err, style = MaterialTheme.typography.bodySmall, color = MedxRose)
+
+                        if (selectedInCurrent.isNotEmpty()) {
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                selectedInCurrent.forEach { subject ->
+                                    InputChip(
+                                        selected = true,
+                                        onClick = {
+                                            selectedSubjects = selectedSubjects - subject
+                                            subjectsError = null
+                                        },
+                                        label = { Text(subject) },
+                                        trailingIcon = {
+                                            Icon(
+                                                Icons.Rounded.Close,
+                                                contentDescription = "Remove $subject",
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        },
+                                        colors = InputChipDefaults.inputChipColors(
+                                            selectedContainerColor = MedxEmerald.copy(alpha = 0.2f),
+                                            selectedLabelColor = MedxEmerald,
+                                            selectedTrailingIconColor = MedxEmerald
+                                        ),
+                                        modifier = Modifier.heightIn(min = 48.dp)
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -452,7 +570,7 @@ fun StudentProfileScreen(
                     Spacer(Modifier.height(4.dp))
 
                     GradientActionButton(
-                        text = if (isEditMode) "Save Profile Changes" else "Save Profile & Start Learning",
+                        text = if (isEditMode) "Save Profile Changes" else "Submit & Continue",
                         icon = Icons.Rounded.AutoAwesome,
                         isLoading = isSaving,
                         onClick = {
@@ -474,15 +592,19 @@ fun StudentProfileScreen(
                                 is ProfileValidationResult.Valid -> {
                                     isSaving = true
                                     saveError = null
-                                    onSaveProfile(validation.profile)
-                                        .onSuccess { saved ->
-                                            isSaving = false
-                                            onProfileSaved(saved)
-                                        }
-                                        .onFailure { err ->
-                                            isSaving = false
-                                            saveError = err.localizedMessage ?: "Failed to save profile securely."
-                                        }
+                                    subjectsDropdownExpanded = false
+                                    classDropdownExpanded = false
+                                    scope.launch {
+                                        onSaveProfile(validation.profile)
+                                            .onSuccess { saved ->
+                                                isSaving = false
+                                                onProfileSaved(saved)
+                                            }
+                                            .onFailure { err ->
+                                                isSaving = false
+                                                saveError = err.localizedMessage ?: "Failed to save profile securely."
+                                            }
+                                    }
                                 }
                             }
                         },
@@ -531,3 +653,38 @@ private fun profileFieldColors() = OutlinedTextFieldDefaults.colors(
     focusedLabelColor = MedxElectricBlue,
     unfocusedLabelColor = MedxTextSecondary
 )
+
+@Composable
+private fun WelcomeFeatureCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MedxNavyElevated,
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.4f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(22.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = MedxTextPrimary,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 2
+            )
+        }
+    }
+}

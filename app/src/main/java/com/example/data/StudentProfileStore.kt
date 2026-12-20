@@ -111,6 +111,38 @@ class StudentProfileStore(
         profile
     }
 
+    /**
+     * Checks for duplicate mobile numbers in the local Room registry, writes the student record,
+     * and persists the active encrypted profile. Safe to call off the main thread.
+     */
+    suspend fun registerOrUpdate(
+        profile: StudentProfile,
+        previousMobile: String?,
+        registrationDao: StudentRegistrationDao
+    ): Result<StudentProfile> = runCatching {
+        val existingByMobile = registrationDao.findByMobile(profile.mobileNumber)
+        val isNewRegistration = previousMobile == null
+        val isChangingToExistingNumber = previousMobile != null && previousMobile != profile.mobileNumber
+        if (existingByMobile != null && (isNewRegistration || isChangingToExistingNumber)) {
+            throw IllegalStateException("This mobile number is already registered.")
+        }
+
+        val entity = RegisteredStudentEntity(
+            mobileNumber = profile.mobileNumber,
+            fullName = profile.fullName,
+            classCode = profile.classLevel.code,
+            streamCode = profile.stream.code,
+            subjectsJson = LocalJsonCodec.encodeStringList(profile.subjects),
+            createdAtMs = profile.createdAtMs,
+            updatedAtMs = profile.updatedAtMs
+        )
+        if (isChangingToExistingNumber && previousMobile != null) {
+            registrationDao.deleteByMobile(previousMobile)
+        }
+        registrationDao.upsertStudent(entity)
+        save(profile).getOrThrow()
+    }
+
     fun clear() {
         prefs.edit().remove(KEY_PROFILE_ENC).commit()
         _profileFlow.value = null

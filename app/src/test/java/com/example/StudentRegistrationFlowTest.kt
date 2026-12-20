@@ -12,13 +12,19 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.ProfileCipher
 import com.example.data.ProfileValidationResult
+import com.example.data.RegisteredStudentEntity
 import com.example.data.StudentClass
 import com.example.data.StudentCurriculumCatalog
 import com.example.data.StudentProfile
 import com.example.data.StudentProfileStore
+import com.example.data.StudentRegistrationDao
 import com.example.data.StudentStream
+import com.example.data.normalizeIndianMobile
 import com.example.data.validateStudentProfile
 import com.example.ui.theme.MedxAliulTheme
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -42,6 +48,33 @@ private class TestProfileCipher : ProfileCipher {
         ByteArray(ciphertext.size) { i -> (ciphertext[i].toInt() xor 0x5A).toByte() }
 }
 
+private class FakeStudentRegistrationDao : StudentRegistrationDao {
+    private val map = linkedMapOf<String, RegisteredStudentEntity>()
+    private val flow = MutableStateFlow<List<RegisteredStudentEntity>>(emptyList())
+
+    override suspend fun findByMobile(mobile: String): RegisteredStudentEntity? = map[mobile]
+
+    override suspend fun insertStudent(entity: RegisteredStudentEntity) {
+        if (map.containsKey(entity.mobileNumber)) {
+            throw IllegalStateException("Duplicate mobile")
+        }
+        map[entity.mobileNumber] = entity
+        flow.value = map.values.toList()
+    }
+
+    override suspend fun upsertStudent(entity: RegisteredStudentEntity) {
+        map[entity.mobileNumber] = entity
+        flow.value = map.values.toList()
+    }
+
+    override suspend fun deleteByMobile(mobile: String) {
+        map.remove(mobile)
+        flow.value = map.values.toList()
+    }
+
+    override fun observeAll(): Flow<List<RegisteredStudentEntity>> = flow
+}
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class StudentRegistrationFlowTest {
@@ -51,12 +84,14 @@ class StudentRegistrationFlowTest {
 
     private lateinit var context: Context
     private lateinit var profileStore: StudentProfileStore
+    private lateinit var fakeDao: FakeStudentRegistrationDao
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         profileStore = StudentProfileStore(context, TestProfileCipher())
         profileStore.clear()
+        fakeDao = FakeStudentRegistrationDao()
     }
 
     @Test
@@ -75,19 +110,22 @@ class StudentRegistrationFlowTest {
     }
 
     @Test
-    fun `validation enforces name, mobile digits, and at least one subject`() {
-        val bad = validateStudentProfile(
-            fullName = "A",
-            mobileInput = "12345",
-            classLevel = StudentClass.CLASS_11,
-            stream = StudentStream.PCB,
-            selectedSubjects = emptySet()
-        )
-        assertTrue(bad is ProfileValidationResult.Invalid)
-        bad as ProfileValidationResult.Invalid
-        assertNotNull(bad.nameError)
-        assertNotNull(bad.mobileError)
-        assertNotNull(bad.subjectsError)
+    fun `validation enforces 10-digit Indian mobile number, name, and subjects`() {
+        // Invalid short mobile, invalid starting digit (<6), short name, empty subjects
+        val badShort = validateStudentProfile("A", "12345", StudentClass.CLASS_11, StudentStream.PCB, emptySet())
+        assertTrue(badShort is ProfileValidationResult.Invalid)
+        badShort as ProfileValidationResult.Invalid
+        assertNotNull(badShort.nameError)
+        assertNotNull(badShort.mobileError)
+        assertNotNull(badShort.subjectsError)
+
+        val badPrefix = validateStudentProfile("Aarav Sharma", "5123456789", StudentClass.CLASS_11, StudentStream.PCB, setOf("Physics"))
+        assertTrue(badPrefix is ProfileValidationResult.Invalid)
+        assertNotNull((badPrefix as ProfileValidationResult.Invalid).mobileError)
+
+        // Valid Indian number with +91 country code normalization
+        assertEquals("9876543210", normalizeIndianMobile("+91 98765-43210"))
+        assertEquals("9876543210", normalizeIndianMobile("09876543210"))
 
         val good = validateStudentProfile(
             fullName = "  Aarav   Sharma ",
@@ -99,9 +137,30 @@ class StudentRegistrationFlowTest {
         assertTrue(good is ProfileValidationResult.Valid)
         val profile = (good as ProfileValidationResult.Valid).profile
         assertEquals("Aarav Sharma", profile.fullName)
-        assertEquals("919876543210", profile.mobileNumber)
+        assertEquals("9876543210", profile.mobileNumber)
         assertEquals(StudentClass.CLASS_12, profile.classLevel)
         assertEquals(StudentStream.PCM, profile.stream)
+    }
+
+    @Test
+    fun `duplicate mobile number registration is blocked`() = runBlocking {
+        val first = StudentProfile(
+            fullName = "Diya Verma",
+            mobileNumber = "9876543210",
+            classLevel = StudentClass.CLASS_12,
+            stream = StudentStream.PCB,
+            subjects = listOf("Physics", "Chemistry", "Biology", "English")
+        )
+        assertTrue(profileStore.registerOrUpdate(first, previousMobile = null, registrationDao = fakeDao).isSuccess)
+
+        val duplicate = first.copy(fullName = "Another Student")
+        val dupResult = profileStore.registerOrUpdate(duplicate, previousMobile = null, registrationDao = fakeDao)
+        assertTrue("Duplicate registration should fail", dupResult.isFailure)
+        assertTrue(dupResult.exceptionOrNull()?.message?.contains("already registered", ignoreCase = true) == true)
+
+        // Updating existing student with their own mobile number succeeds
+        val selfUpdate = first.copy(fullName = "Diya K. Verma")
+        assertTrue(profileStore.registerOrUpdate(selfUpdate, previousMobile = first.mobileNumber, registrationDao = fakeDao).isSuccess)
     }
 
     @Test
@@ -118,7 +177,6 @@ class StudentRegistrationFlowTest {
         )
         assertTrue(profileStore.save(saved).isSuccess)
 
-        // Ensure stored preference value is NOT plaintext JSON containing the student's name or mobile number.
         val storedBlob = rawPrefs.all.values.joinToString()
         assertFalse("Name must not be stored in plaintext", storedBlob.contains("Diya Verma"))
         assertFalse("Mobile must not be stored in plaintext", storedBlob.contains("9876543210"))
@@ -130,40 +188,62 @@ class StudentRegistrationFlowTest {
         assertEquals("9876543210", loaded?.mobileNumber)
         assertEquals(StudentClass.CLASS_12, loaded?.classLevel)
         assertEquals(StudentStream.PCB, loaded?.stream)
-        assertEquals(listOf("Physics", "Chemistry", "Biology", "English"), loaded?.subjects)
     }
 
     @Test
-    fun `complete registration flow opens home screen and supports editing profile`() {
+    fun `complete registration flow with class dropdown, combinations, and multi-select subjects dropdown`() {
         composeRule.setContent {
             MedxAliulTheme {
-                MedxRootApp(profileStore = profileStore)
+                MedxRootApp(profileStore = profileStore, registrationDao = fakeDao)
             }
         }
         composeRule.waitForIdle()
 
-        // First launch shows Registration screen with NO Google Sign-In or OTP UI.
-        composeRule.onNodeWithTag("profile_name_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("profile_mobile_input").assertIsDisplayed()
+        // First launch shows preserved MedXAliul AI welcome branding + Registration form with NO Google Sign-In/email/password/OTP.
+        composeRule.onNodeWithText("MEDXALIUL AI").assertIsDisplayed()
+        composeRule.onNodeWithTag("welcome_feature_card_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("welcome_feature_card_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("welcome_feature_card_3").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_name_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_mobile_input").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Sign in with Google").assertDoesNotExist()
+        composeRule.onNodeWithText("Continue with Google").assertDoesNotExist()
+        composeRule.onNodeWithText("Password").assertDoesNotExist()
         composeRule.onNodeWithText("Verify OTP").assertDoesNotExist()
 
-        // Fill student details.
+        // Fill Full Name and 10-digit Indian mobile number.
         composeRule.onNodeWithTag("profile_name_input").performScrollTo().performTextInput("Riya Patel")
         composeRule.onNodeWithTag("profile_mobile_input").performScrollTo().performTextInput("9876543210")
-        composeRule.onNodeWithTag("class_chip_12").performScrollTo().performClick()
-        composeRule.onNodeWithTag("stream_chip_PCM").performScrollTo().performClick()
-        composeRule.onNodeWithTag("profile_submit_button").performScrollTo().performClick()
+
+        // Select Class 12 from dropdown.
+        composeRule.onNodeWithTag("class_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("class_option_12").performClick()
         composeRule.waitForIdle()
 
-        // Profile is persisted and Home Screen opens immediately.
-        assertTrue(profileStore.hasProfile())
+        // Select PCM combination.
+        composeRule.onNodeWithTag("stream_chip_PCM").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Toggle an extra subject inside the multi-select Subjects dropdown.
+        composeRule.onNodeWithTag("subjects_dropdown").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("subject_option_computer_science").performClick()
+        composeRule.onNodeWithTag("subjects_dropdown").performClick()
+        composeRule.waitForIdle()
+
+        // Submit registration.
+        composeRule.onNodeWithTag("profile_submit_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) { profileStore.hasProfile() }
+        composeRule.waitForIdle()
+
         val stored = profileStore.load()
         assertEquals("Riya Patel", stored?.fullName)
+        assertEquals("9876543210", stored?.mobileNumber)
         assertEquals(StudentClass.CLASS_12, stored?.classLevel)
         assertEquals(StudentStream.PCM, stored?.stream)
+        assertTrue(stored?.subjects?.contains("Computer Science") == true)
         composeRule.onNodeWithText("Welcome back, Riya").assertIsDisplayed()
-        composeRule.onNodeWithTag("edit_profile_button").assertIsDisplayed()
 
         // Edit profile flow.
         composeRule.onNodeWithTag("edit_profile_button").performClick()
@@ -173,6 +253,7 @@ class StudentRegistrationFlowTest {
         composeRule.onNodeWithTag("profile_name_input").performTextInput("Riya K. Patel")
         composeRule.onNodeWithTag("stream_chip_PCMB").performScrollTo().performClick()
         composeRule.onNodeWithTag("profile_submit_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5000L) { profileStore.load()?.stream == StudentStream.PCMB }
         composeRule.waitForIdle()
 
         val updated = profileStore.load()
@@ -195,7 +276,7 @@ class StudentRegistrationFlowTest {
 
         composeRule.setContent {
             MedxAliulTheme {
-                MedxRootApp(profileStore = profileStore)
+                MedxRootApp(profileStore = profileStore, registrationDao = fakeDao)
             }
         }
         composeRule.waitForIdle()

@@ -4,12 +4,15 @@ import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -125,6 +128,20 @@ data class WhiteboardLessonEntity(
     val updatedAtMs: Long
 )
 
+@Entity(
+    tableName = "registered_students",
+    indices = [Index(value = ["mobileNumber"], unique = true)]
+)
+data class RegisteredStudentEntity(
+    @PrimaryKey val mobileNumber: String,
+    val fullName: String,
+    val classCode: String,
+    val streamCode: String,
+    val subjectsJson: String,
+    val createdAtMs: Long,
+    val updatedAtMs: Long
+)
+
 @Dao
 interface MedxStudyDao {
     @Query("SELECT * FROM study_documents ORDER BY updatedAtMs DESC")
@@ -206,6 +223,24 @@ interface TutorLocalDao {
     suspend fun deleteWhiteboardLesson(id: String)
 }
 
+@Dao
+interface StudentRegistrationDao {
+    @Query("SELECT * FROM registered_students WHERE mobileNumber = :mobile LIMIT 1")
+    suspend fun findByMobile(mobile: String): RegisteredStudentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertStudent(entity: RegisteredStudentEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertStudent(entity: RegisteredStudentEntity)
+
+    @Query("DELETE FROM registered_students WHERE mobileNumber = :mobile")
+    suspend fun deleteByMobile(mobile: String)
+
+    @Query("SELECT * FROM registered_students ORDER BY updatedAtMs DESC")
+    fun observeAll(): Flow<List<RegisteredStudentEntity>>
+}
+
 @Database(
     entities = [
         StudyDocumentEntity::class,
@@ -215,16 +250,40 @@ interface TutorLocalDao {
         NcertProgressEntity::class,
         ChatSessionEntity::class,
         StudyPlanEntity::class,
-        WhiteboardLessonEntity::class
+        WhiteboardLessonEntity::class,
+        RegisteredStudentEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class MedxLocalDatabase : RoomDatabase() {
     abstract fun medxStudyDao(): MedxStudyDao
     abstract fun tutorLocalDao(): TutorLocalDao
+    abstract fun studentRegistrationDao(): StudentRegistrationDao
 
     companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `registered_students` (
+                        `mobileNumber` TEXT NOT NULL,
+                        `fullName` TEXT NOT NULL,
+                        `classCode` TEXT NOT NULL,
+                        `streamCode` TEXT NOT NULL,
+                        `subjectsJson` TEXT NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        `updatedAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`mobileNumber`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_registered_students_mobileNumber` ON `registered_students` (`mobileNumber`)"
+                )
+            }
+        }
+
         @Volatile
         private var INSTANCE: MedxLocalDatabase? = null
 
@@ -234,7 +293,10 @@ abstract class MedxLocalDatabase : RoomDatabase() {
                     context.applicationContext,
                     MedxLocalDatabase::class.java,
                     "medxaliul_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .addMigrations(MIGRATION_1_2)
+                    .build()
+                    .also { INSTANCE = it }
             }
     }
 }

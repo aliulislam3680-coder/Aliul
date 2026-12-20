@@ -155,6 +155,18 @@ sealed interface ProfileValidationResult {
     ) : ProfileValidationResult
 }
 
+fun normalizeIndianMobile(raw: String): String {
+    var digits = raw.filter { it.isDigit() }
+    if (digits.length == 12 && digits.startsWith("91")) {
+        digits = digits.substring(2)
+    } else if (digits.length == 11 && digits.startsWith("0")) {
+        digits = digits.substring(1)
+    }
+    return digits
+}
+
+private val INDIAN_MOBILE_REGEX = Regex("^[6-9][0-9]{9}$")
+
 fun validateStudentProfile(
     fullName: String,
     mobileInput: String,
@@ -164,7 +176,7 @@ fun validateStudentProfile(
     existingCreatedAtMs: Long? = null
 ): ProfileValidationResult {
     val cleanName = fullName.trim().replace(Regex("\\s+"), " ")
-    val digitsOnly = mobileInput.filter { it.isDigit() }
+    val normalizedMobile = normalizeIndianMobile(mobileInput)
     val allowed = StudentCurriculumCatalog.subjectsFor(classLevel, stream).toSet()
     val validSubjects = selectedSubjects.filter { it in allowed }
 
@@ -176,8 +188,9 @@ fun validateStudentProfile(
     }
 
     val mobileError = when {
-        digitsOnly.isBlank() -> "Please enter your mobile number."
-        digitsOnly.length < 10 || digitsOnly.length > 15 -> "Enter a valid 10–15 digit mobile number."
+        normalizedMobile.isBlank() -> "Please enter your 10-digit mobile number."
+        !INDIAN_MOBILE_REGEX.matches(normalizedMobile) ->
+            "Enter a valid 10-digit Indian mobile number (starting with 6–9)."
         else -> null
     }
 
@@ -198,7 +211,7 @@ fun validateStudentProfile(
     return ProfileValidationResult.Valid(
         StudentProfile(
             fullName = cleanName,
-            mobileNumber = digitsOnly,
+            mobileNumber = normalizedMobile,
             classLevel = classLevel,
             stream = stream,
             subjects = validSubjects,
