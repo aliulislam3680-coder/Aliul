@@ -1,0 +1,117 @@
+{
+  "entities": {
+    "StudyDocument": {
+      "title": "StudyDocument",
+      "description": "User-authored AI notes, converted documents, and exact handwritten conversions with A4 layout and validation metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the document owner." },
+        "title": { "type": "string", "description": "Document title." },
+        "subject": { "type": "string", "enum": ["Physics", "Chemistry", "Biology", "Mixed", "General"] },
+        "chapter": { "type": "string", "description": "Chapter or topic label." },
+        "docType": { "type": "string", "enum": ["notes", "converted", "handwritten"] },
+        "content": { "type": "string", "description": "Structured educational content with headings, formulas, diagrams, and MCQs." },
+        "accentHex": { "type": "string", "description": "Hex accent color used for rendering A4 pages." },
+        "sourceSummary": { "type": "string", "description": "Metadata about source file(s) or prompt used." },
+        "validationSummary": { "type": "string", "description": "Human-readable verification summary for exact conversions." },
+        "pageCount": { "type": "integer", "description": "Number of A4 pages in document." },
+        "flaggedCount": { "type": "integer", "description": "Number of items flagged for manual review." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "subject", "docType", "content", "pageCount", "createdAt", "updatedAt"]
+    },
+    "SavedPrompt": {
+      "title": "SavedPrompt",
+      "description": "Reusable custom prompt saved by a student in AI Notes Studio or Converter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "promptText": { "type": "string" },
+        "usageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "promptText", "usageCount", "createdAt", "updatedAt"]
+    },
+    "QuestionSet": {
+      "title": "QuestionSet",
+      "description": "Saved set of AI-generated NEET/JEE/Olympiad practice questions with solutions.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapter": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "format": { "type": "string" },
+        "questionCount": { "type": "integer" },
+        "questions": { "type": "array", "description": "Bounded list of up to 30 question maps." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "difficulty", "format", "questionCount", "questions", "createdAt", "updatedAt"]
+    },
+    "TestResult": {
+      "title": "TestResult",
+      "description": "Completed Mock Test or Question Maker practice attempt stored for performance analytics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "chapters": { "type": "array" },
+        "totalQuestions": { "type": "integer" },
+        "attempted": { "type": "integer" },
+        "correct": { "type": "integer" },
+        "incorrect": { "type": "integer" },
+        "score": { "type": "integer" },
+        "maxScore": { "type": "integer" },
+        "accuracyPercent": { "type": "integer" },
+        "durationSeconds": { "type": "integer" },
+        "weakTopics": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "totalQuestions", "attempted", "correct", "incorrect", "score", "maxScore", "accuracyPercent", "durationSeconds", "createdAt"]
+    },
+    "NcertProgress": {
+      "title": "NcertProgress",
+      "description": "Student mastery status and bookmark state for a single NCERT chapter.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subject": { "type": "string" },
+        "classLevel": { "type": "string" },
+        "chapter": { "type": "string" },
+        "status": { "type": "string", "enum": ["not_started", "reading", "revised", "mastered"] },
+        "bookmarked": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "subject", "classLevel", "chapter", "status", "bookmarked", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/StudyDocument" },
+      "description": "User-isolated study notes, converted documents, and exact handwritten conversions."
+    },
+    "/users/{userId}/prompts/{promptId}": {
+      "schema": { "$ref": "#/entities/SavedPrompt" },
+      "description": "User-isolated reusable custom prompts."
+    },
+    "/users/{userId}/questionSets/{setId}": {
+      "schema": { "$ref": "#/entities/QuestionSet" },
+      "description": "User-isolated AI-generated question sets."
+    },
+    "/users/{userId}/testResults/{resultId}": {
+      "schema": { "$ref": "#/entities/TestResult" },
+      "description": "User-isolated mock test scores and analytics."
+    },
+    "/users/{userId}/ncertProgress/{progressId}": {
+      "schema": { "$ref": "#/entities/NcertProgress" },
+      "description": "User-isolated NCERT chapter mastery tracking."
+    }
+  }
+}

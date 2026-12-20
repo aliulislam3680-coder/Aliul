@@ -1,0 +1,6 @@
+{
+  "name": "MedXAliul AI",
+  "description": "Your Ultimate NEET Preparation Partner with AI Question Maker, AI Notes Studio, File Converter, Handwritten Notes Conversion, Mock Tests, Performance Tracker, and NCERT Explorer.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,185 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all access by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidStudyDocument(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject in ['Physics', 'Chemistry', 'Biology', 'Mixed', 'General'] &&
+             (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 160)) &&
+             data.docType is string && data.docType in ['notes', 'converted', 'handwritten'] &&
+             data.content is string && data.content.size() <= 180000 &&
+             (!('accentHex' in data) || (data.accentHex is string && data.accentHex.size() <= 16)) &&
+             (!('sourceSummary' in data) || (data.sourceSummary is string && data.sourceSummary.size() <= 8000)) &&
+             (!('validationSummary' in data) || (data.validationSummary is string && data.validationSummary.size() <= 8000)) &&
+             data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 500 &&
+             (!('flaggedCount' in data) || (data.flaggedCount is int && data.flaggedCount >= 0 && data.flaggedCount <= 5000)) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSavedPrompt(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             (!('subject' in data) || (data.subject is string && data.subject.size() <= 40)) &&
+             data.promptText is string && data.promptText.size() >= 1 && data.promptText.size() <= 4000 &&
+             data.usageCount is int && data.usageCount >= 0 && data.usageCount <= 100000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidQuestionSet(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 40 &&
+             (!('chapter' in data) || (data.chapter is string && data.chapter.size() <= 160)) &&
+             data.difficulty is string && data.difficulty.size() >= 1 && data.difficulty.size() <= 40 &&
+             data.format is string && data.format.size() >= 1 && data.format.size() <= 40 &&
+             data.questionCount is int && data.questionCount >= 1 && data.questionCount <= 30 &&
+             data.questions is list && data.questions.size() <= 30 &&
+             (data.questions.size() == 0 || data.questions[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidTestResult(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 40 &&
+             (!('chapters' in data) || (data.chapters is list && data.chapters.size() <= 20 && (data.chapters.size() == 0 || data.chapters[0] is string))) &&
+             data.totalQuestions is int && data.totalQuestions >= 1 && data.totalQuestions <= 200 &&
+             data.attempted is int && data.attempted >= 0 && data.attempted <= 200 &&
+             data.correct is int && data.correct >= 0 && data.correct <= 200 &&
+             data.incorrect is int && data.incorrect >= 0 && data.incorrect <= 200 &&
+             data.score is int && data.score >= -200 && data.score <= 800 &&
+             data.maxScore is int && data.maxScore >= 4 && data.maxScore <= 800 &&
+             data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 36000 &&
+             (!('weakTopics' in data) || (data.weakTopics is list && data.weakTopics.size() <= 20 && (data.weakTopics.size() == 0 || data.weakTopics[0] is string))) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidNcertProgress(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 40 &&
+             data.classLevel is string && data.classLevel.size() >= 1 && data.classLevel.size() <= 10 &&
+             data.chapter is string && data.chapter.size() >= 1 && data.chapter.size() <= 160 &&
+             data.status is string && data.status in ['not_started', 'reading', 'revised', 'mastered'] &&
+             data.bookmarked is bool &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId} {
+      // User-isolated study documents (Notes Studio, Converter, Exact Handwritten Conversion)
+      match /documents/{docId} {
+        allow get: if isOwner(userId) && isValidId(docId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'docType', 'content', 'pageCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'chapter', 'docType', 'content', 'accentHex', 'sourceSummary', 'validationSummary', 'pageCount', 'flaggedCount', 'createdAt', 'updatedAt']) &&
+                         isValidStudyDocument(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(docId) &&
+                         isValidStudyDocument(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'chapter', 'docType', 'content', 'accentHex', 'sourceSummary', 'validationSummary', 'pageCount', 'flaggedCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(docId);
+      }
+
+      // Reusable custom prompts
+      match /prompts/{promptId} {
+        allow get: if isOwner(userId) && isValidId(promptId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(promptId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'promptText', 'usageCount', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'promptText', 'usageCount', 'createdAt', 'updatedAt']) &&
+                         isValidSavedPrompt(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(promptId) &&
+                         isValidSavedPrompt(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subject', 'promptText', 'usageCount', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(promptId);
+      }
+
+      // Saved AI-generated question sets
+      match /questionSets/{setId} {
+        allow get: if isOwner(userId) && isValidId(setId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(setId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'difficulty', 'format', 'questionCount', 'questions', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'chapter', 'difficulty', 'format', 'questionCount', 'questions', 'createdAt', 'updatedAt']) &&
+                         isValidQuestionSet(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(setId) &&
+                         isValidQuestionSet(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(setId);
+      }
+
+      // Immutable mock test results (for Performance Tracker)
+      match /testResults/{resultId} {
+        allow get: if isOwner(userId) && isValidId(resultId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(resultId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'totalQuestions', 'attempted', 'correct', 'incorrect', 'score', 'maxScore', 'accuracyPercent', 'durationSeconds', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'chapters', 'totalQuestions', 'attempted', 'correct', 'incorrect', 'score', 'maxScore', 'accuracyPercent', 'durationSeconds', 'weakTopics', 'createdAt']) &&
+                         isValidTestResult(incoming(), userId);
+        allow update: if false;
+        allow delete: if isOwner(userId) && isValidId(resultId);
+      }
+
+      // NCERT Explorer chapter mastery progress & bookmarks
+      match /ncertProgress/{progressId} {
+        allow get: if isOwner(userId) && isValidId(progressId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(progressId) &&
+                         incoming().keys().hasAll(['userId', 'subject', 'classLevel', 'chapter', 'status', 'bookmarked', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'subject', 'classLevel', 'chapter', 'status', 'bookmarked', 'updatedAt']) &&
+                         isValidNcertProgress(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(progressId) &&
+                         isValidNcertProgress(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'bookmarked', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(progressId);
+      }
+    }
+  }
+}
