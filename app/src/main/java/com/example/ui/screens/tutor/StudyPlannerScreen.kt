@@ -145,7 +145,7 @@ fun StudyPlannerScreen(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Smart Study Planner", style = MaterialTheme.typography.headlineSmall, color = MedxTextPrimary)
-                    Text("Daily & weekly chapter-wise schedules synced to cloud", style = MaterialTheme.typography.bodySmall, color = MedxEmerald)
+                    Text("Daily & weekly chapter-wise schedules saved on this device", style = MaterialTheme.typography.bodySmall, color = MedxEmerald)
                 }
             }
         }

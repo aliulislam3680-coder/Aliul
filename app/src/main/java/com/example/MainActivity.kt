@@ -21,13 +21,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -49,20 +42,16 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -73,11 +62,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.core.configureAppCheck
-import com.example.core.signOutUser
 import com.example.data.MedxRepository
+import com.example.data.StudentProfile
+import com.example.data.StudentProfileStore
 import com.example.data.TutorRepository
 import com.example.data.toGeneratedQuestions
-import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.DocumentEditorScreen
 import com.example.ui.screens.FileConverterScreen
@@ -86,6 +75,7 @@ import com.example.ui.screens.NcertExplorerScreen
 import com.example.ui.screens.NotesStudioScreen
 import com.example.ui.screens.PerformanceTrackerScreen
 import com.example.ui.screens.QuestionMakerScreen
+import com.example.ui.screens.StudentProfileScreen
 import com.example.ui.screens.tutor.ImageStudioScreen
 import com.example.ui.screens.tutor.LiveWhiteboardScreen
 import com.example.ui.screens.tutor.StudyPlannerScreen
@@ -96,17 +86,11 @@ import com.example.ui.screens.tutor.VoiceTutorScreen
 import com.example.ui.theme.MedxAliulTheme
 import com.example.ui.theme.MedxBackgroundBrush
 import com.example.ui.theme.MedxElectricBlue
-import com.example.ui.theme.MedxNavyDeep
 import com.example.ui.theme.MedxNavySurface
 import com.example.ui.theme.MedxRoyalViolet
 import com.example.ui.theme.MedxTextMuted
-import com.example.ui.theme.MedxTextPrimary
 import com.example.viewmodel.MedxViewModel
 import com.example.viewmodel.TutorViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.FirebaseApp
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
 
 private const val ROUTE_DASHBOARD = "dashboard"
 private const val ROUTE_QUESTION_MAKER = "question_maker"
@@ -136,144 +120,63 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // STEP 1: Configure App Check with launch intent before any UI or Firebase operations.
-        val initialFirebaseReady = configureAppCheck(this, intent)
+        // Initialize Firebase App Check for AI Logic if google-services.json is bundled.
+        // Never block app launch when Firebase configuration is absent.
+        configureAppCheck(this, intent)
 
         enableEdgeToEdge()
 
+        val profileStore = StudentProfileStore(applicationContext)
+
         setContent {
             MedxAliulTheme {
-                MedxRootApp(initialFirebaseReady = initialFirebaseReady)
+                MedxRootApp(profileStore = profileStore)
             }
         }
     }
 }
 
 @Composable
-private fun MedxRootApp(initialFirebaseReady: Boolean) {
-    val context = LocalContext.current
-    var firebaseReady by remember { mutableStateOf(initialFirebaseReady && FirebaseApp.getApps(context).isNotEmpty()) }
+internal fun MedxRootApp(profileStore: StudentProfileStore) {
+    val profile by profileStore.profileFlow.collectAsStateWithLifecycle()
+    var isEditingProfile by remember { mutableStateOf(false) }
 
-    if (!firebaseReady) {
-        FirebaseConfigMissingScreen(
-            packageName = BuildConfig.APPLICATION_ID,
-            onRetry = {
-                firebaseReady = configureAppCheck(context, context.findActivityOrNull()?.intent)
-            }
-        )
-        return
-    }
-
-    var currentUser by remember {
-        mutableStateOf(
-            try { Firebase.auth.currentUser } catch (_: Exception) { null }
-        )
-    }
-
-    DisposableEffect(firebaseReady) {
-        val auth = try { Firebase.auth } catch (_: Exception) { null }
-        if (auth == null) {
-            firebaseReady = false
-            return@DisposableEffect onDispose {}
-        }
-        val listener = FirebaseAuth.AuthStateListener { a ->
-            currentUser = a.currentUser
-        }
-        auth.addAuthStateListener(listener)
-        onDispose { auth.removeAuthStateListener(listener) }
-    }
-
-    val user = currentUser
-    if (user == null) {
-        AuthScreen(onAuthSuccess = {
-            currentUser = try { Firebase.auth.currentUser } catch (_: Exception) { null }
-        })
-    } else {
-        val uid = user.uid
-        val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Aspirant"
-        key(uid) {
-            MedxAuthenticatedApp(
-                currentUserId = uid,
-                userDisplayName = displayName
+    val activeProfile = profile
+    when {
+        activeProfile == null -> {
+            StudentProfileScreen(
+                existingProfile = null,
+                onSaveProfile = { profileStore.save(it) },
+                onProfileSaved = { isEditingProfile = false },
+                onCancel = null
             )
         }
-    }
-}
-
-private fun android.content.Context.findActivityOrNull(): android.app.Activity? {
-    var ctx: android.content.Context? = this
-    while (ctx is android.content.ContextWrapper) {
-        if (ctx is android.app.Activity) return ctx
-        ctx = ctx.baseContext
-    }
-    return null
-}
-
-@Composable
-private fun FirebaseConfigMissingScreen(
-    packageName: String,
-    onRetry: () -> Unit
-) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MedxBackgroundBrush)
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(24.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Surface(
-            color = MedxNavySurface,
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, MedxRoyalViolet.copy(alpha = 0.55f))
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Icon(
-                    Icons.Rounded.WarningAmber,
-                    contentDescription = "Configuration required",
-                    tint = Color(0xFFF59E0B),
-                    modifier = Modifier.size(48.dp)
-                )
-                Text(
-                    "Firebase Configuration Required",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MedxTextPrimary,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    "Firebase configuration is missing from this APK build. Download google-services.json from Firebase Console for package $packageName, place it at app/google-services.json, and rebuild.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MedxTextMuted,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(6.dp))
-                Button(
-                    onClick = onRetry,
-                    colors = ButtonDefaults.buttonColors(containerColor = MedxRoyalViolet)
-                ) {
-                    Text("Retry Initialization", color = Color.White)
-                }
-            }
+        isEditingProfile -> {
+            StudentProfileScreen(
+                existingProfile = activeProfile,
+                onSaveProfile = { profileStore.save(it) },
+                onProfileSaved = { isEditingProfile = false },
+                onCancel = { isEditingProfile = false }
+            )
+        }
+        else -> {
+            MedxAuthenticatedApp(
+                studentProfile = activeProfile,
+                onEditProfile = { isEditingProfile = true }
+            )
         }
     }
 }
 
 @Composable
 private fun MedxAuthenticatedApp(
-    currentUserId: String,
-    userDisplayName: String
+    studentProfile: StudentProfile,
+    onEditProfile: () -> Unit
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     val vm: MedxViewModel = viewModel(
-        key = currentUserId,
+        key = "medx_local_vm",
         factory = viewModelFactory {
             initializer {
                 MedxViewModel(repository = MedxRepository(context.applicationContext))
@@ -282,7 +185,7 @@ private fun MedxAuthenticatedApp(
     )
 
     val tutorVm: TutorViewModel = viewModel(
-        key = "${currentUserId}_tutor",
+        key = "medx_local_tutor_vm",
         factory = viewModelFactory {
             initializer {
                 TutorViewModel(repository = TutorRepository(context.applicationContext))
@@ -480,7 +383,8 @@ private fun MedxAuthenticatedApp(
                     ) {
                         composable(ROUTE_DASHBOARD) {
                             DashboardScreen(
-                                userDisplayName = userDisplayName,
+                                userDisplayName = studentProfile.fullName,
+                                studentProfileSummary = studentProfile.shortSummary,
                                 documentsState = docsState,
                                 testResultsState = resultsState,
                                 ncertProgressState = ncertProgressState,
@@ -490,13 +394,7 @@ private fun MedxAuthenticatedApp(
                                     navController.navigate(ROUTE_EDITOR)
                                 },
                                 onOpenNewEditor = { navController.navigate(ROUTE_EDITOR) },
-                                onSignOut = {
-                                    try {
-                                        signOutUser(CredentialManager.create(context), scope)
-                                    } catch (_: Exception) {
-                                        try { Firebase.auth.signOut() } catch (_: Exception) {}
-                                    }
-                                }
+                                onEditProfile = onEditProfile
                             )
                         }
 

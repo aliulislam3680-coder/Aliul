@@ -20,7 +20,6 @@ import com.example.data.UiState
 import com.example.data.UploadedSourceFile
 import com.example.export.DocumentExporter
 import com.example.export.SourceFileHelper
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -737,11 +736,7 @@ class MedxViewModel(
     }
 
     private fun unwrapFirestoreFlowError(error: Throwable, fallback: String): UiState.Error {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val root = firestoreError ?: error
-        return UiState.Error(root.message ?: fallback)
+        if (error is CancellationException) throw error
+        return UiState.Error(error.message ?: fallback)
     }
 }

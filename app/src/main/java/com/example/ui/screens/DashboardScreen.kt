@@ -20,13 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Forum
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -92,13 +92,14 @@ data class DashboardModule(
 @Composable
 fun DashboardScreen(
     userDisplayName: String,
+    studentProfileSummary: String = "MEDXALIUL AI • Your Ultimate Study Partner",
     documentsState: UiState<List<StudyDocument>>,
     testResultsState: UiState<List<TestResult>>,
     ncertProgressState: UiState<List<NcertProgress>>,
     onNavigate: (String) -> Unit,
     onOpenDocument: (StudyDocument) -> Unit,
     onOpenNewEditor: () -> Unit,
-    onSignOut: () -> Unit
+    onEditProfile: () -> Unit
 ) {
     val modules = listOf(
         DashboardModule("question_maker", "AI Question Maker", "NEET / JEE / Olympiad MCQ, A-R & Numericals", "AI GEN", Icons.Rounded.Quiz, MedxElectricBlue, "module_question_maker"),
@@ -152,20 +153,22 @@ fun DashboardScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            "MEDXALIUL AI • Your Ultimate NEET Partner",
+                            studentProfileSummary,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MedxElectricBlue
+                            color = MedxElectricBlue,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 IconButton(
-                    onClick = onSignOut,
-                    modifier = Modifier.testTag("sign_out_button")
+                    onClick = onEditProfile,
+                    modifier = Modifier.testTag("edit_profile_button")
                 ) {
                     Icon(
-                        Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "Sign out",
-                        tint = MedxTextSecondary
+                        Icons.Rounded.Edit,
+                        contentDescription = "Edit student profile",
+                        tint = MedxElectricBlue
                     )
                 }
             }

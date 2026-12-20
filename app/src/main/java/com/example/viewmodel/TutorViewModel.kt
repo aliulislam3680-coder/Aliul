@@ -20,7 +20,6 @@ import com.example.data.WhiteboardStep
 import com.example.data.toMessageEntries
 import com.example.data.toPlanItems
 import com.google.firebase.ai.type.QuotaExceededException
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -472,11 +471,7 @@ class TutorViewModel(
     }
 
     private fun unwrapFirestoreFlowError(error: Throwable, fallback: String): UiState.Error {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) throw error
-        val root = firestoreError ?: error
-        return UiState.Error(root.message ?: fallback)
+        if (error is CancellationException) throw error
+        return UiState.Error(error.message ?: fallback)
     }
 }

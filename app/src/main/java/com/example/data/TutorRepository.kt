@@ -1,57 +1,21 @@
 package com.example.data
 
 import android.content.Context
-import com.example.R
-import com.example.core.OperationType
-import com.example.core.handleFirestoreError
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
+import java.util.UUID
 
-class TutorRepository(private val db: FirebaseFirestore) {
+class TutorRepository(private val dao: TutorLocalDao) {
 
     constructor(context: Context) : this(
-        FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        MedxLocalDatabase.getInstance(context).tutorLocalDao()
     )
-
-    private val auth = Firebase.auth
-
-    private fun requireUserId(): String =
-        auth.currentUser?.uid
-            ?: throw IllegalStateException("Please sign in with Google to save your AI Tutor data.")
 
     // --- Chat Sessions ---
 
-    fun observeChatSessions(): Flow<List<ChatSession>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/chatSessions"
-        emitAll(
-            db.collection("users").document(uid).collection("chatSessions")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        ChatSession::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error -> logFlowError(error, uid, OperationType.LIST, path); throw error }
-        )
-    }
+    fun observeChatSessions(): Flow<List<ChatSession>> =
+        dao.observeChatSessions().map { list -> list.map { it.toDomain() } }
 
     suspend fun saveChatSession(
         sessionId: String,
@@ -59,87 +23,44 @@ class TutorRepository(private val db: FirebaseFirestore) {
         language: TutorLanguage,
         messages: List<ChatMessageEntry>
     ): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatSessions"
         return try {
-            val uid = requireUserId()
-            val col = db.collection("users").document(uid).collection("chatSessions")
             val bounded = messages.takeLast(80)
             val safeTitle = title.trim().ifBlank { "AI Tutor Chat" }.take(160)
             val preview = bounded.lastOrNull()?.text?.replace("\n", " ")?.take(240).orEmpty()
             val validLang = language.label
+            val now = System.currentTimeMillis()
+            val id = sessionId.ifBlank { UUID.randomUUID().toString() }
+            val existingCreated = if (sessionId.isNotBlank()) dao.getChatSession(sessionId)?.createdAtMs else null
 
-            if (sessionId.isBlank()) {
-                val ref = col.document()
-                path = ref.path
-                val payload = mapOf(
-                    "userId" to uid,
-                    "title" to safeTitle,
-                    "language" to validLang,
-                    "messageCount" to bounded.size.toLong().coerceIn(0L, 200L),
-                    "lastMessagePreview" to preview,
-                    "messages" to bounded.map { it.toFirestoreMap() },
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            dao.upsertChatSession(
+                ChatSessionEntity(
+                    id = id,
+                    title = safeTitle,
+                    language = validLang,
+                    messageCount = bounded.size.toLong().coerceIn(0L, 200L),
+                    lastMessagePreview = preview,
+                    messagesJson = LocalJsonCodec.encodeMapList(bounded.map { it.toMap() }),
+                    createdAtMs = existingCreated ?: now,
+                    updatedAtMs = now
                 )
-                ref.set(payload).await()
-                Result.success(ref.id)
-            } else {
-                val ref = col.document(sessionId)
-                path = ref.path
-                val update = mapOf(
-                    "title" to safeTitle,
-                    "language" to validLang,
-                    "messageCount" to bounded.size.toLong().coerceIn(0L, 200L),
-                    "lastMessagePreview" to preview,
-                    "messages" to bounded.map { it.toFirestoreMap() },
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                ref.update(update).await()
-                Result.success(sessionId)
-            }
+            )
+            Result.success(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, if (sessionId.isBlank()) OperationType.CREATE else OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
 
-    suspend fun deleteChatSession(sessionId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/chatSessions/$sessionId"
-        return try {
-            val uid = requireUserId()
-            require(sessionId.isNotBlank()) { "Session ID required" }
-            val ref = db.collection("users").document(uid).collection("chatSessions").document(sessionId)
-            path = ref.path
-            ref.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
-        }
+    suspend fun deleteChatSession(sessionId: String): Result<Unit> = runSuspendCatching {
+        require(sessionId.isNotBlank()) { "Session ID required" }
+        dao.deleteChatSession(sessionId)
     }
 
     // --- Study Plans ---
 
-    fun observeStudyPlans(): Flow<List<StudyPlan>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/studyPlans"
-        emitAll(
-            db.collection("users").document(uid).collection("studyPlans")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        StudyPlan::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error -> logFlowError(error, uid, OperationType.LIST, path); throw error }
-        )
-    }
+    fun observeStudyPlans(): Flow<List<StudyPlan>> =
+        dao.observeStudyPlans().map { list -> list.map { it.toDomain() } }
 
     suspend fun createStudyPlan(
         title: String,
@@ -151,91 +72,54 @@ class TutorRepository(private val db: FirebaseFirestore) {
         practiceAdvice: String,
         items: List<StudyPlanItem>
     ): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyPlans"
         return try {
-            val uid = requireUserId()
-            val ref = db.collection("users").document(uid).collection("studyPlans").document()
-            path = ref.path
+            val id = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
             val bounded = items.take(60)
             val validType = if (scheduleType == "weekly") "weekly" else "daily"
-            val payload = mapOf(
-                "userId" to uid,
-                "title" to title.trim().ifBlank { "Personalized Study Plan" }.take(160),
-                "subject" to subject.trim().ifBlank { "All Subjects" }.take(80),
-                "scheduleType" to validType,
-                "examGoal" to examGoal.trim().ifBlank { "NEET" }.take(120),
-                "hoursPerDay" to hoursPerDay.coerceIn(1, 18).toLong(),
-                "revisionAdvice" to revisionAdvice.take(3000),
-                "practiceAdvice" to practiceAdvice.take(3000),
-                "items" to bounded.map { it.toFirestoreMap() },
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            ref.set(payload).await()
-            Result.success(ref.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun updateStudyPlanItems(planId: String, items: List<StudyPlanItem>): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyPlans/$planId"
-        return try {
-            val uid = requireUserId()
-            val ref = db.collection("users").document(uid).collection("studyPlans").document(planId)
-            path = ref.path
-            ref.update(
-                mapOf(
-                    "items" to items.take(60).map { it.toFirestoreMap() },
-                    "updatedAt" to FieldValue.serverTimestamp()
+            dao.upsertStudyPlan(
+                StudyPlanEntity(
+                    id = id,
+                    title = title.trim().ifBlank { "Personalized Study Plan" }.take(160),
+                    subject = subject.trim().ifBlank { "All Subjects" }.take(80),
+                    scheduleType = validType,
+                    examGoal = examGoal.trim().ifBlank { "NEET" }.take(120),
+                    hoursPerDay = hoursPerDay.coerceIn(1, 18).toLong(),
+                    revisionAdvice = revisionAdvice.take(3000),
+                    practiceAdvice = practiceAdvice.take(3000),
+                    itemsJson = LocalJsonCodec.encodeMapList(bounded.map { it.toMap() }),
+                    createdAtMs = now,
+                    updatedAtMs = now
                 )
-            ).await()
-            Result.success(Unit)
+            )
+            Result.success(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }
 
-    suspend fun deleteStudyPlan(planId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/studyPlans/$planId"
-        return try {
-            val uid = requireUserId()
-            val ref = db.collection("users").document(uid).collection("studyPlans").document(planId)
-            path = ref.path
-            ref.delete().await()
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
-            Result.failure(e)
+    suspend fun updateStudyPlanItems(planId: String, items: List<StudyPlanItem>): Result<Unit> =
+        runSuspendCatching {
+            val existing = dao.getStudyPlan(planId)
+                ?: throw IllegalStateException("Study plan not found.")
+            dao.upsertStudyPlan(
+                existing.copy(
+                    itemsJson = LocalJsonCodec.encodeMapList(items.take(60).map { it.toMap() }),
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
         }
+
+    suspend fun deleteStudyPlan(planId: String): Result<Unit> = runSuspendCatching {
+        dao.deleteStudyPlan(planId)
     }
 
     // --- Saved Whiteboard Lessons ---
 
-    fun observeWhiteboardLessons(): Flow<List<WhiteboardLesson>> = flow {
-        val uid = requireUserId()
-        val path = "users/$uid/whiteboardLessons"
-        emitAll(
-            db.collection("users").document(uid).collection("whiteboardLessons")
-                .orderBy("updatedAt", Query.Direction.DESCENDING)
-                .snapshots()
-                .map { snap ->
-                    snap.toObjects(
-                        WhiteboardLesson::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error -> logFlowError(error, uid, OperationType.LIST, path); throw error }
-        )
-    }
+    fun observeWhiteboardLessons(): Flow<List<WhiteboardLesson>> =
+        dao.observeWhiteboardLessons().map { list -> list.map { it.toDomain() } }
 
     suspend fun saveWhiteboardLesson(
         title: String,
@@ -244,65 +128,84 @@ class TutorRepository(private val db: FirebaseFirestore) {
         problemPrompt: String,
         steps: List<WhiteboardStep>
     ): Result<String> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/whiteboardLessons"
         return try {
-            val uid = requireUserId()
             val bounded = steps.take(25)
             require(bounded.isNotEmpty()) { "No teaching steps to save." }
-            val ref = db.collection("users").document(uid).collection("whiteboardLessons").document()
-            path = ref.path
+            val id = UUID.randomUUID().toString()
+            val now = System.currentTimeMillis()
             val encoded = WhiteboardJsonCodec.encodeSteps(bounded).take(180000)
-            ref.set(
-                mapOf(
-                    "userId" to uid,
-                    "title" to title.trim().ifBlank { "Whiteboard Lesson" }.take(160),
-                    "subject" to subject.trim().ifBlank { "Physics" }.take(40),
-                    "language" to language.label,
-                    "problemPrompt" to problemPrompt.trim().take(3000),
-                    "stepCount" to bounded.size.toLong().coerceIn(1L, 25L),
-                    "stepsJson" to encoded,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+            dao.upsertWhiteboardLesson(
+                WhiteboardLessonEntity(
+                    id = id,
+                    title = title.trim().ifBlank { "Whiteboard Lesson" }.take(160),
+                    subject = subject.trim().ifBlank { "Physics" }.take(40),
+                    language = language.label,
+                    problemPrompt = problemPrompt.trim().take(3000),
+                    stepCount = bounded.size.toLong().coerceIn(1L, 25L),
+                    stepsJson = encoded,
+                    createdAtMs = now,
+                    updatedAtMs = now
                 )
-            ).await()
-            Result.success(ref.id)
+            )
+            Result.success(id)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
     }
 
-    suspend fun deleteWhiteboardLesson(lessonId: String): Result<Unit> {
-        var path = "users/${auth.currentUser?.uid ?: "unauthenticated"}/whiteboardLessons/$lessonId"
-        return try {
-            val uid = requireUserId()
-            val ref = db.collection("users").document(uid).collection("whiteboardLessons").document(lessonId)
-            path = ref.path
-            ref.delete().await()
+    suspend fun deleteWhiteboardLesson(lessonId: String): Result<Unit> = runSuspendCatching {
+        dao.deleteWhiteboardLesson(lessonId)
+    }
+
+    private suspend inline fun runSuspendCatching(block: () -> Unit): Result<Unit> =
+        try {
+            block()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
             Result.failure(e)
         }
-    }
 
-    private fun logFlowError(
-        error: Throwable,
-        uid: String,
-        operationType: OperationType,
-        path: String
-    ) {
-        val firestoreError = generateSequence(error) { it.cause }
-            .filterIsInstance<FirebaseFirestoreException>()
-            .firstOrNull()
-        if (firestoreError == null && error is CancellationException) return
-        val exceptionToLog = firestoreError ?: (error as? Exception)
-        if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-            handleFirestoreError(exceptionToLog, operationType, path)
-        }
-    }
+    private fun ChatSessionEntity.toDomain() = ChatSession(
+        id = id,
+        userId = "local",
+        title = title,
+        language = language,
+        messageCount = messageCount,
+        lastMessagePreview = lastMessagePreview,
+        messages = LocalJsonCodec.decodeMapList(messagesJson),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs
+    )
+
+    private fun StudyPlanEntity.toDomain() = StudyPlan(
+        id = id,
+        userId = "local",
+        title = title,
+        subject = subject,
+        scheduleType = scheduleType,
+        examGoal = examGoal,
+        hoursPerDay = hoursPerDay,
+        revisionAdvice = revisionAdvice,
+        practiceAdvice = practiceAdvice,
+        items = LocalJsonCodec.decodeMapList(itemsJson),
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs
+    )
+
+    private fun WhiteboardLessonEntity.toDomain() = WhiteboardLesson(
+        id = id,
+        userId = "local",
+        title = title,
+        subject = subject,
+        language = language,
+        problemPrompt = problemPrompt,
+        stepCount = stepCount,
+        stepsJson = stepsJson,
+        createdAtMs = createdAtMs,
+        updatedAtMs = updatedAtMs
+    )
 }

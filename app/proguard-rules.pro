@@ -2,15 +2,12 @@
 -keepattributes SourceFile,LineNumberTable
 -keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
 
-# Keep Firestore / domain models annotated with @Keep or inside com.example.data.
+# Keep domain models & Room entities/DAOs inside com.example.data.
 -keep class androidx.annotation.Keep
 -keep @androidx.annotation.Keep class * { *; }
 -keep class com.example.data.** { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
 
-# Keep Firebase Auth / Firestore / AI Logic public APIs and Google Play Services callbacks.
+# Keep Firebase AI Logic / App Check APIs.
 -keep class com.google.firebase.** { *; }
 -dontwarn com.google.firebase.**
--keep class androidx.credentials.** { *; }
--dontwarn androidx.credentials.**
--keep class com.google.android.libraries.identity.googleid.** { *; }
--dontwarn com.google.android.libraries.identity.googleid.**

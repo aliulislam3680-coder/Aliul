@@ -2,10 +2,6 @@ package com.example.data
 
 import android.graphics.Bitmap
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -30,7 +26,7 @@ data class ChatMessageEntry(
     val timestampMs: Long = System.currentTimeMillis(),
     val hasImage: Boolean = false
 ) {
-    fun toFirestoreMap(): Map<String, Any> = mapOf(
+    fun toMap(): Map<String, Any> = mapOf(
         "role" to if (role == "model") "model" else "user",
         "text" to text.take(8000),
         "timestampMs" to timestampMs,
@@ -39,17 +35,16 @@ data class ChatMessageEntry(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class ChatSession(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "New Chat",
     val language: String = "English",
     val messageCount: Long = 0L,
     val lastMessagePreview: String = "",
     val messages: List<Map<String, Any>> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 fun ChatSession.toMessageEntries(): List<ChatMessageEntry> =
@@ -74,7 +69,7 @@ data class StudyPlanItem(
     val completed: Boolean = false,
     val notes: String = ""
 ) {
-    fun toFirestoreMap(): Map<String, Any> = mapOf(
+    fun toMap(): Map<String, Any> = mapOf(
         "id" to id.take(64),
         "dayLabel" to dayLabel.take(40),
         "subject" to subject.take(40),
@@ -88,10 +83,9 @@ data class StudyPlanItem(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class StudyPlan(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "",
     val subject: String = "All Subjects",
     val scheduleType: String = "daily", // daily | weekly
@@ -100,8 +94,8 @@ data class StudyPlan(
     val revisionAdvice: String = "",
     val practiceAdvice: String = "",
     val items: List<Map<String, Any>> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 fun StudyPlan.toPlanItems(): List<StudyPlanItem> =
@@ -151,18 +145,17 @@ data class WhiteboardStep(
 )
 
 @Keep
-@IgnoreExtraProperties
 data class WhiteboardLesson(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "",
     val subject: String = "Physics",
     val language: String = "English",
     val problemPrompt: String = "",
     val stepCount: Long = 1L,
     val stepsJson: String = "[]",
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 object WhiteboardJsonCodec {

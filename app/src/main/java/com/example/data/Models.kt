@@ -1,10 +1,6 @@
 package com.example.data
 
 import androidx.annotation.Keep
-import com.google.firebase.Timestamp
-import com.google.firebase.firestore.DocumentId
-import com.google.firebase.firestore.IgnoreExtraProperties
-import com.google.firebase.firestore.ServerTimestamp
 
 sealed interface UiState<out T> {
     data object Idle : UiState<Nothing>
@@ -15,10 +11,9 @@ sealed interface UiState<out T> {
 }
 
 @Keep
-@IgnoreExtraProperties
 data class StudyDocument(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "",
     val subject: String = "Biology",
     val chapter: String = "",
@@ -29,21 +24,20 @@ data class StudyDocument(
     val validationSummary: String = "",
     val pageCount: Long = 1L,
     val flaggedCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 @Keep
-@IgnoreExtraProperties
 data class SavedPrompt(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "",
     val subject: String = "General",
     val promptText: String = "",
     val usageCount: Long = 0L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 data class GeneratedQuestion(
@@ -57,7 +51,7 @@ data class GeneratedQuestion(
     val format: String = "MCQ",
     val difficulty: String = "NEET"
 ) {
-    fun toFirestoreMap(): Map<String, Any> = mapOf(
+    fun toMap(): Map<String, Any> = mapOf(
         "stem" to stem.take(2000),
         "options" to options.take(6).map { it.take(500) },
         "correctAnswer" to correctAnswer.take(300),
@@ -69,10 +63,9 @@ data class GeneratedQuestion(
 }
 
 @Keep
-@IgnoreExtraProperties
 data class QuestionSet(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "",
     val subject: String = "Biology",
     val chapter: String = "",
@@ -80,8 +73,8 @@ data class QuestionSet(
     val format: String = "MCQ",
     val questionCount: Long = 0L,
     val questions: List<Map<String, Any>> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val createdAtMs: Long = 0L,
+    val updatedAtMs: Long = 0L
 )
 
 fun QuestionSet.toGeneratedQuestions(): List<GeneratedQuestion> =
@@ -101,10 +94,9 @@ fun QuestionSet.toGeneratedQuestions(): List<GeneratedQuestion> =
     }
 
 @Keep
-@IgnoreExtraProperties
 data class TestResult(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val title: String = "",
     val subject: String = "Mixed",
     val chapters: List<String> = emptyList(),
@@ -117,20 +109,19 @@ data class TestResult(
     val accuracyPercent: Long = 0L,
     val durationSeconds: Long = 0L,
     val weakTopics: List<String> = emptyList(),
-    @ServerTimestamp val createdAt: Timestamp? = null
+    val createdAtMs: Long = 0L
 )
 
 @Keep
-@IgnoreExtraProperties
 data class NcertProgress(
-    @DocumentId val id: String = "",
-    val userId: String = "",
+    val id: String = "",
+    val userId: String = "local",
     val subject: String = "",
     val classLevel: String = "11",
     val chapter: String = "",
     val status: String = "not_started", // not_started | reading | revised | mastered
     val bookmarked: Boolean = false,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val updatedAtMs: Long = 0L
 )
 
 data class PageExtractionRecord(

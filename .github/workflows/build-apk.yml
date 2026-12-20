@@ -102,7 +102,7 @@ jobs:
           fi
           echo "Detected Android SDK at: ${SDK_DIR}"
 
-      - name: Restore Firebase configuration from secret (if needed)
+      - name: Restore optional Firebase AI configuration from secret
         id: restore_firebase
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -113,17 +113,20 @@ jobs:
           if [[ -f "${GS_PATH}" ]]; then
             echo "Existing ${GS_PATH} detected in repository."
             echo "restored=false" >> "${GITHUB_OUTPUT}"
+            echo "present=true" >> "${GITHUB_OUTPUT}"
           elif [[ -n "${GOOGLE_SERVICES_JSON_BASE64}" ]]; then
             printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > "${GS_PATH}"
-            echo "Restored ${GS_PATH} from GOOGLE_SERVICES_JSON_BASE64 secret."
+            echo "Restored optional ${GS_PATH} from GOOGLE_SERVICES_JSON_BASE64 secret."
             echo "restored=true" >> "${GITHUB_OUTPUT}"
+            echo "present=true" >> "${GITHUB_OUTPUT}"
           else
-            echo "::error::Missing ${GS_PATH} and secret GOOGLE_SERVICES_JSON_BASE64 is not set. Add the real app/google-services.json for your app's applicationId or configure GOOGLE_SERVICES_JSON_BASE64 in repository secrets."
+            echo "::warning::No app/google-services.json found. Continuing build without Firebase configuration (app launch, registration, local Room storage, and offline study tools work without it; live Gemini AI requires app/google-services.json)."
             echo "restored=false" >> "${GITHUB_OUTPUT}"
-            exit 1
+            echo "present=false" >> "${GITHUB_OUTPUT}"
           fi
 
-      - name: Verify Firebase configuration matches applicationId
+      - name: Verify Firebase configuration (when present)
+        if: steps.restore_firebase.outputs.present == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -142,8 +145,8 @@ jobs:
 
           gs_path = Path("app/google-services.json")
           if not gs_path.is_file() or gs_path.stat().st_size == 0:
-              print(f"::error::{gs_path} is missing or empty.")
-              sys.exit(1)
+              print(f"::warning::{gs_path} is empty; skipping package check.")
+              sys.exit(0)
 
           try:
               gs_data = json.loads(gs_path.read_text(encoding="utf-8"))
@@ -165,12 +168,11 @@ jobs:
 
           if app_id not in packages:
               print(
-                  f"::error::Firebase package mismatch: app/google-services.json covers {packages}, "
-                  f"but app/build.gradle.kts builds '{app_id}'. Download the real google-services.json "
-                  f"for '{app_id}' from Firebase Console and replace app/google-services.json."
+                  f"::warning::Firebase package mismatch: app/google-services.json covers {packages}, "
+                  f"but app/build.gradle.kts builds '{app_id}'. Replace it with a matching config to enable Gemini AI."
               )
-              sys.exit(1)
-          print("Verified Firebase google-services.json matches applicationId.")
+          else:
+              print("Verified Firebase google-services.json matches applicationId.")
           PY
 
       - name: Run JVM unit tests
