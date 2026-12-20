@@ -237,3 +237,128 @@ test("SavedPrompt, QuestionSet, TestResult, and NcertProgress obey ownership and
     })
   );
 });
+
+test("AI Tutor chatSessions, studyPlans, and whiteboardLessons enforce ownership and schema validation", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const unauth = testEnv.unauthenticatedContext().firestore();
+  const now = new Date(Date.now() - 5000);
+
+  // Unauthenticated denied
+  await assertFails(unauth.collection(`users/${ALICE_UID}/chatSessions`).get());
+  await assertFails(unauth.collection(`users/${ALICE_UID}/studyPlans`).get());
+  await assertFails(unauth.collection(`users/${ALICE_UID}/whiteboardLessons`).get());
+
+  // ChatSession create, update, cross-user denied
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/chatSessions/chat_1`).set({
+      userId: ALICE_UID,
+      title: "Electrostatics Doubt",
+      language: "Hinglish",
+      messageCount: 2,
+      lastMessagePreview: "Gauss law ka formula simple hai...",
+      messages: [
+        { role: "user", text: "Gauss law samjhao", timestampMs: Date.now() - 6000, hasImage: false },
+        { role: "model", text: "Gauss law ke according total electric flux...", timestampMs: Date.now() - 5000, hasImage: false },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/chatSessions/chat_1`).update({
+      messageCount: 3,
+      lastMessagePreview: "Aur example?",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bob.doc(`users/${ALICE_UID}/chatSessions/chat_1`).get());
+  await assertFails(
+    alice.doc(`users/${ALICE_UID}/chatSessions/chat_bad`).set({
+      userId: ALICE_UID,
+      title: "Invalid Lang",
+      language: "French",
+      messageCount: 0,
+      messages: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // StudyPlan create, update items, cross-user denied
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/studyPlans/plan_1`).set({
+      userId: ALICE_UID,
+      title: "7-Day Biology Sprint",
+      subject: "Biology",
+      scheduleType: "weekly",
+      examGoal: "NEET 2026",
+      hoursPerDay: 6,
+      revisionAdvice: "Revise NCERT diagrams every evening.",
+      practiceAdvice: "Solve 40 MCQs daily.",
+      items: [
+        {
+          id: "t1",
+          dayLabel: "Day 1",
+          subject: "Biology",
+          chapter: "Cell Cycle",
+          topic: "Mitosis phases",
+          durationMinutes: 60,
+          taskType: "learn",
+          completed: false,
+          notes: "Focus on prophase events",
+        },
+      ],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/studyPlans/plan_1`).update({
+      items: [
+        {
+          id: "t1",
+          dayLabel: "Day 1",
+          subject: "Biology",
+          chapter: "Cell Cycle",
+          topic: "Mitosis phases",
+          durationMinutes: 60,
+          taskType: "learn",
+          completed: true,
+          notes: "Done!",
+        },
+      ],
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  await assertFails(bob.collection(`users/${ALICE_UID}/studyPlans`).get());
+  await assertFails(
+    alice.doc(`users/${ALICE_UID}/studyPlans/plan_bad`).set({
+      userId: ALICE_UID,
+      title: "Bad Hours",
+      subject: "Physics",
+      scheduleType: "daily",
+      hoursPerDay: 24,
+      items: [],
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+
+  // WhiteboardLesson create, delete, cross-user denied
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/whiteboardLessons/wb_1`).set({
+      userId: ALICE_UID,
+      title: "Projectile Motion Derivation",
+      subject: "Physics",
+      language: "English",
+      problemPrompt: "Derive range of a projectile launched at angle theta",
+      stepCount: 3,
+      stepsJson: "[{\"title\":\"Step 1\"}]",
+      createdAt: now,
+      updatedAt: now,
+    })
+  );
+  await assertFails(bob.doc(`users/${ALICE_UID}/whiteboardLessons/wb_1`).delete());
+  await assertSucceeds(alice.doc(`users/${ALICE_UID}/whiteboardLessons/wb_1`).delete());
+});

@@ -127,9 +127,10 @@ fun NcertExplorerScreen(
         }
 
         // Live AI Concept Guide Panel (when triggered)
-        if (explainedChapter != null && explainState !is UiState.Idle) {
+        val activeChapter = explainedChapter
+        if (activeChapter != null && explainState !is UiState.Idle) {
             item {
-                val ch = explainedChapter!!
+                val ch = activeChapter
                 GlowingCard(glowColor = subjectColor(ch.subject)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),

@@ -23,9 +23,16 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoFixHigh
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.EditNote
+import androidx.compose.material.icons.rounded.Forum
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Transform
@@ -256,6 +263,11 @@ fun DashboardScreen(
             }
         }
 
+        // Dedicated AI Tutor Section (Preserves all existing dashboard modules below)
+        item {
+            AiTutorQuickSection(onNavigate = onNavigate)
+        }
+
         item {
             SectionHeader(
                 title = "Core Study Modules",
@@ -417,5 +429,93 @@ private fun ModuleCard(
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@Composable
+private fun AiTutorQuickSection(onNavigate: (String) -> Unit) {
+    val tutorShortcuts = listOf(
+        Triple("tutor_chat", "Chat", Icons.Rounded.Forum to MedxElectricBlue),
+        Triple("tutor_voice", "Voice", Icons.Rounded.GraphicEq to MedxAmethyst),
+        Triple("tutor_planner", "Planner", Icons.Rounded.CalendarMonth to MedxEmerald),
+        Triple("tutor_images", "Image Gen", Icons.Rounded.Image to Color(0xFFF59E0B)),
+        Triple("tutor_text_fix", "Text Fix", Icons.Rounded.AutoFixHigh to Color(0xFFF43F5E)),
+        Triple("tutor_whiteboard", "Live Board", Icons.Rounded.Draw to MedxCyanGlow)
+    )
+
+    GlowingCard(glowColor = MedxCyanGlow, cornerRadius = 22.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                GlowingIconBadge(Icons.Rounded.Psychology, MedxCyanGlow, size = 40.dp)
+                Spacer(Modifier.width(10.dp))
+                Column {
+                    Text(
+                        "AI Tutor Studio",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MedxTextPrimary
+                    )
+                    Text(
+                        "Hindi • English • Hinglish • Live Board",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MedxCyanGlow
+                    )
+                }
+            }
+            Surface(
+                onClick = { onNavigate("ai_tutor") },
+                shape = RoundedCornerShape(10.dp),
+                color = MedxRoyalViolet.copy(alpha = 0.28f),
+                border = BorderStroke(1.dp, MedxElectricBlue.copy(alpha = 0.45f)),
+                modifier = Modifier.testTag("open_ai_tutor_hub_button")
+            ) {
+                Text(
+                    "Open Hub",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MedxElectricBlue,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                )
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            tutorShortcuts.chunked(3).forEach { row ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    row.forEach { (route, label, iconAndColor) ->
+                        val (icon, tint) = iconAndColor
+                        Surface(
+                            onClick = { onNavigate(route) },
+                            shape = RoundedCornerShape(14.dp),
+                            color = MedxNavyElevated,
+                            border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("dashboard_$route")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(22.dp))
+                                Spacer(Modifier.height(5.dp))
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MedxTextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }

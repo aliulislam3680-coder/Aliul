@@ -89,9 +89,102 @@ jobs:
           fi
           echo "Temporary debug keystore is ready for the build."
 
+      - name: Verify Android SDK environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          echo "ANDROID_HOME=${ANDROID_HOME:-<unset>}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-<unset>}"
+          if [[ -z "${SDK_DIR}" || ! -d "${SDK_DIR}" ]]; then
+            echo "::error::Android SDK directory was not found on this runner."
+            exit 1
+          fi
+          echo "Detected Android SDK at: ${SDK_DIR}"
+
+      - name: Restore Firebase configuration from secret (if needed)
+        id: restore_firebase
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          GS_PATH="app/google-services.json"
+          if [[ -f "${GS_PATH}" ]]; then
+            echo "Existing ${GS_PATH} detected in repository."
+            echo "restored=false" >> "${GITHUB_OUTPUT}"
+          elif [[ -n "${GOOGLE_SERVICES_JSON_BASE64}" ]]; then
+            printf '%s' "${GOOGLE_SERVICES_JSON_BASE64}" | base64 --decode > "${GS_PATH}"
+            echo "Restored ${GS_PATH} from GOOGLE_SERVICES_JSON_BASE64 secret."
+            echo "restored=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::error::Missing ${GS_PATH} and secret GOOGLE_SERVICES_JSON_BASE64 is not set. Add the real app/google-services.json for your app's applicationId or configure GOOGLE_SERVICES_JSON_BASE64 in repository secrets."
+            echo "restored=false" >> "${GITHUB_OUTPUT}"
+            exit 1
+          fi
+
+      - name: Verify Firebase configuration matches applicationId
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json
+          import re
+          import sys
+          from pathlib import Path
+
+          gradle_text = Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          match = re.search(r'applicationId\s*=\s*"([^"]+)"', gradle_text)
+          if not match:
+              print("::error::Could not parse applicationId from app/build.gradle.kts.")
+              sys.exit(1)
+          app_id = match.group(1)
+
+          gs_path = Path("app/google-services.json")
+          if not gs_path.is_file() or gs_path.stat().st_size == 0:
+              print(f"::error::{gs_path} is missing or empty.")
+              sys.exit(1)
+
+          try:
+              gs_data = json.loads(gs_path.read_text(encoding="utf-8"))
+          except Exception as exc:
+              print(f"::error::{gs_path} is not valid JSON: {exc}")
+              sys.exit(1)
+
+          packages = [
+              c.get("client_info", {})
+               .get("android_client_info", {})
+               .get("package_name")
+              for c in gs_data.get("client", [])
+          ]
+          packages = [p for p in packages if p]
+          project_id = gs_data.get("project_info", {}).get("project_id", "<unknown>")
+          print(f"app/build.gradle.kts applicationId: {app_id}")
+          print(f"google-services.json project_id: {project_id}")
+          print(f"google-services.json Android package(s): {packages}")
+
+          if app_id not in packages:
+              print(
+                  f"::error::Firebase package mismatch: app/google-services.json covers {packages}, "
+                  f"but app/build.gradle.kts builds '{app_id}'. Download the real google-services.json "
+                  f"for '{app_id}' from Firebase Console and replace app/google-services.json."
+              )
+              sys.exit(1)
+          print("Verified Firebase google-services.json matches applicationId.")
+          PY
+
+      - name: Run JVM unit tests
+        shell: bash
+        run: gradle :app:testDebugUnitTest --stacktrace --no-daemon
+
       - name: Build debug APK
         shell: bash
         run: gradle :app:assembleDebug --stacktrace --no-daemon
+
+      - name: Clean up temporary Firebase configuration
+        if: always() && steps.restore_firebase.outputs.restored == 'true'
+        shell: bash
+        run: rm -f app/google-services.json
 
       - name: Verify debug APK
         id: verify_apk

@@ -77,14 +77,18 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
     // Defer CredentialManager IPC until after the first frame commits so SurfaceSyncGroup never stalls.
     LaunchedEffect(Unit) {
         delay(500L)
-        val credentialManager = CredentialManager.create(context)
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = scope,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = { /* keep interactive Sign-In screen visible */ }
-        )
+        try {
+            val credentialManager = CredentialManager.create(context)
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                scope = scope,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = { /* keep interactive Sign-In screen visible */ }
+            )
+        } catch (_: Exception) {
+            // Keep manual Sign-In button visible if Credential Manager is unavailable.
+        }
     }
 
     Box(
@@ -169,8 +173,8 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 
             Spacer(Modifier.height(24.dp))
 
-            if (errorMessage != null) {
-                ErrorBanner(message = errorMessage!!)
+            errorMessage?.let { msg ->
+                ErrorBanner(message = msg)
                 Spacer(Modifier.height(14.dp))
             }
 
@@ -182,22 +186,27 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                 onClick = {
                     errorMessage = null
                     isLoading = true
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = CredentialManager.create(context),
-                        scope = scope,
-                        onAuthSuccess = {
-                            isLoading = false
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
-                            isLoading = false
-                            errorMessage = msg
-                        },
-                        onAuthCancelled = {
-                            isLoading = false
-                        }
-                    )
+                    try {
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = CredentialManager.create(context),
+                            scope = scope,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            onAuthCancelled = {
+                                isLoading = false
+                            }
+                        )
+                    } catch (e: Exception) {
+                        isLoading = false
+                        errorMessage = e.localizedMessage ?: "Google Sign-In is unavailable on this device."
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             )

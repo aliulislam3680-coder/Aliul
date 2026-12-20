@@ -90,6 +90,58 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "subject", "classLevel", "chapter", "status", "bookmarked", "updatedAt"]
+    },
+    "ChatSession": {
+      "title": "ChatSession",
+      "description": "Persistent AI Tutor conversational chat history supporting Hindi, English, and Hinglish.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "language": { "type": "string", "enum": ["English", "Hindi", "Hinglish"] },
+        "messageCount": { "type": "integer" },
+        "lastMessagePreview": { "type": "string" },
+        "messages": { "type": "array", "description": "Bounded list of up to 80 chat message maps." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "language", "messageCount", "messages", "createdAt", "updatedAt"]
+    },
+    "StudyPlan": {
+      "title": "StudyPlan",
+      "description": "Personalized daily or weekly AI-generated study schedule with trackable items.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "scheduleType": { "type": "string", "enum": ["daily", "weekly"] },
+        "examGoal": { "type": "string" },
+        "hoursPerDay": { "type": "integer" },
+        "revisionAdvice": { "type": "string" },
+        "practiceAdvice": { "type": "string" },
+        "items": { "type": "array", "description": "Bounded list of up to 60 trackable study tasks." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "scheduleType", "hoursPerDay", "items", "createdAt", "updatedAt"]
+    },
+    "WhiteboardLesson": {
+      "title": "WhiteboardLesson",
+      "description": "Saved step-by-step interactive whiteboard teaching lesson with equations and vector diagram steps.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subject": { "type": "string" },
+        "language": { "type": "string", "enum": ["English", "Hindi", "Hinglish"] },
+        "problemPrompt": { "type": "string" },
+        "stepCount": { "type": "integer" },
+        "stepsJson": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "subject", "language", "problemPrompt", "stepCount", "stepsJson", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -112,6 +164,18 @@
     "/users/{userId}/ncertProgress/{progressId}": {
       "schema": { "$ref": "#/entities/NcertProgress" },
       "description": "User-isolated NCERT chapter mastery tracking."
+    },
+    "/users/{userId}/chatSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/ChatSession" },
+      "description": "User-isolated AI Tutor conversation history."
+    },
+    "/users/{userId}/studyPlans/{planId}": {
+      "schema": { "$ref": "#/entities/StudyPlan" },
+      "description": "User-isolated personalized daily and weekly study plans."
+    },
+    "/users/{userId}/whiteboardLessons/{lessonId}": {
+      "schema": { "$ref": "#/entities/WhiteboardLesson" },
+      "description": "User-isolated saved Live Interactive Whiteboard lessons."
     }
   }
 }

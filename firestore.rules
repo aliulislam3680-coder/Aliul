@@ -96,6 +96,45 @@ service cloud.firestore {
              data.updatedAt is timestamp && data.updatedAt <= request.time;
     }
 
+    function isValidChatSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.language is string && data.language in ['English', 'Hindi', 'Hinglish'] &&
+             data.messageCount is int && data.messageCount >= 0 && data.messageCount <= 200 &&
+             (!('lastMessagePreview' in data) || (data.lastMessagePreview is string && data.lastMessagePreview.size() <= 240)) &&
+             data.messages is list && data.messages.size() <= 80 &&
+             (data.messages.size() == 0 || data.messages[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStudyPlan(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80 &&
+             data.scheduleType is string && data.scheduleType in ['daily', 'weekly'] &&
+             (!('examGoal' in data) || (data.examGoal is string && data.examGoal.size() <= 120)) &&
+             data.hoursPerDay is int && data.hoursPerDay >= 1 && data.hoursPerDay <= 18 &&
+             (!('revisionAdvice' in data) || (data.revisionAdvice is string && data.revisionAdvice.size() <= 3000)) &&
+             (!('practiceAdvice' in data) || (data.practiceAdvice is string && data.practiceAdvice.size() <= 3000)) &&
+             data.items is list && data.items.size() <= 60 &&
+             (data.items.size() == 0 || data.items[0] is map) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidWhiteboardLesson(data, userId) {
+      return data.userId is string && data.userId == userId &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 160 &&
+             data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 40 &&
+             data.language is string && data.language in ['English', 'Hindi', 'Hinglish'] &&
+             data.problemPrompt is string && data.problemPrompt.size() >= 1 && data.problemPrompt.size() <= 3000 &&
+             data.stepCount is int && data.stepCount >= 1 && data.stepCount <= 25 &&
+             data.stepsJson is string && data.stepsJson.size() >= 2 && data.stepsJson.size() <= 180000 &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
     match /users/{userId} {
       // User-isolated study documents (Notes Studio, Converter, Exact Handwritten Conversion)
       match /documents/{docId} {
@@ -179,6 +218,60 @@ service cloud.firestore {
                          incoming().userId == existing().userId &&
                          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'bookmarked', 'updatedAt']);
         allow delete: if isOwner(userId) && isValidId(progressId);
+      }
+
+      // AI Tutor conversational chat history
+      match /chatSessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'language', 'messageCount', 'messages', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'language', 'messageCount', 'lastMessagePreview', 'messages', 'createdAt', 'updatedAt']) &&
+                         isValidChatSession(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(sessionId) &&
+                         isValidChatSession(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'language', 'messageCount', 'lastMessagePreview', 'messages', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+
+      // Personalized AI Study Planner schedules
+      match /studyPlans/{planId} {
+        allow get: if isOwner(userId) && isValidId(planId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(planId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'scheduleType', 'hoursPerDay', 'items', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'scheduleType', 'examGoal', 'hoursPerDay', 'revisionAdvice', 'practiceAdvice', 'items', 'createdAt', 'updatedAt']) &&
+                         isValidStudyPlan(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(planId) &&
+                         isValidStudyPlan(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'items', 'revisionAdvice', 'practiceAdvice', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(planId);
+      }
+
+      // Saved Live Interactive Whiteboard lessons
+      match /whiteboardLessons/{lessonId} {
+        allow get: if isOwner(userId) && isValidId(lessonId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(lessonId) &&
+                         incoming().keys().hasAll(['userId', 'title', 'subject', 'language', 'problemPrompt', 'stepCount', 'stepsJson', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'subject', 'language', 'problemPrompt', 'stepCount', 'stepsJson', 'createdAt', 'updatedAt']) &&
+                         isValidWhiteboardLesson(incoming(), userId);
+        allow update: if isOwner(userId) &&
+                         isValidId(lessonId) &&
+                         isValidWhiteboardLesson(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'stepCount', 'stepsJson', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(lessonId);
       }
     }
   }
